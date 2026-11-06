@@ -25,6 +25,12 @@ import {
   FIRST_EAGLE_SECTION_NAME,
   FIRST_EAGLE_SYMBOLS,
 } from "./first-eagle";
+import {
+  SOUND_SHORE_NOTES,
+  SOUND_SHORE_SECTION_ID,
+  SOUND_SHORE_SECTION_NAME,
+  SOUND_SHORE_SYMBOLS,
+} from "./sound-shore";
 import { STOCK_NOTES } from "./stock-notes";
 import {
   DOLLAR_NOTES,
@@ -217,6 +223,12 @@ const DEFAULT_WATCHLIST_DOC: WatchlistDoc = {
       collapsed: false,
     },
     {
+      id: SOUND_SHORE_SECTION_ID,
+      name: SOUND_SHORE_SECTION_NAME,
+      symbols: SOUND_SHORE_SYMBOLS,
+      collapsed: false,
+    },
+    {
       id: CEDEAR_TOP30_SECTION_ID,
       name: CEDEAR_TOP30_SECTION_NAME,
       symbols: CEDEAR_TOP30_SYMBOLS,
@@ -382,7 +394,7 @@ export const useChartStore = create<ChartState>()(
       events: { dividend: true, split: true, earnings: true, news: true },
       watchlists: [DEFAULT_WATCHLIST_DOC],
       activeWatchlistId: DEFAULT_WATCHLIST_DOC.id,
-      notes: { ...STOCK_NOTES, ...FIRST_EAGLE_NOTES, ...CEDEAR_TOP30_NOTES, ...CEDEAR_EMA200_NOTES, ...DOLLAR_NOTES },
+      notes: { ...STOCK_NOTES, ...FIRST_EAGLE_NOTES, ...CEDEAR_TOP30_NOTES, ...CEDEAR_EMA200_NOTES, ...DOLLAR_NOTES, ...SOUND_SHORE_NOTES },
       magnetMode: false,
       theme: "dark",
       scaleMode: "linear",
@@ -780,7 +792,7 @@ export const useChartStore = create<ChartState>()(
     }),
     {
       name: "tv-gratis-chart-state",
-      version: 10,
+      version: 11,
       migrate: (persisted, version) => {
         const state = persisted as Record<string, unknown>;
         if (Array.isArray(state.watchlist) && !Array.isArray(state.watchlists)) {
@@ -892,6 +904,21 @@ export const useChartStore = create<ChartState>()(
             });
           }
           state.notes = { ...DOLLAR_NOTES, ...(state.notes as Record<string, string>) };
+        }
+        // v11: Sound Shore's holdings, right after the First Eagle section (or at the end without it)
+        if (version < 11 && Array.isArray(state.watchlists)) {
+          const watchlists = state.watchlists as WatchlistDoc[];
+          const target = watchlists.find((w) => w.id === state.activeWatchlistId) ?? watchlists[0];
+          if (target && !target.sections.some((sec) => sec.id === SOUND_SHORE_SECTION_ID)) {
+            const eagle = target.sections.findIndex((sec) => sec.id === FIRST_EAGLE_SECTION_ID);
+            target.sections.splice(eagle >= 0 ? eagle + 1 : target.sections.length, 0, {
+              id: SOUND_SHORE_SECTION_ID,
+              name: SOUND_SHORE_SECTION_NAME,
+              symbols: SOUND_SHORE_SYMBOLS,
+              collapsed: false,
+            });
+          }
+          state.notes = { ...SOUND_SHORE_NOTES, ...(state.notes as Record<string, string>) };
         }
         return state;
       },
