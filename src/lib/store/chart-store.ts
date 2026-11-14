@@ -35,6 +35,7 @@ import { STOCK_NOTES } from "./stock-notes";
 import {
   DOLLAR_NOTES,
   DOLLAR_SYMBOLS,
+  DXY_SYMBOL,
   DOLLARS_SECTION_ID,
   DOLLARS_SECTION_NAME,
 } from "@/lib/stocks/dollars";
@@ -278,6 +279,10 @@ interface ChartState {
   selectedArrowId: string | null;
   textAnnotations: TextAnnotation[];
   symbolDialogOpen: boolean;
+  /** What picking a symbol in the dialog does: open it on the chart, or overlay it as a comparison */
+  symbolDialogPurpose: "chart" | "compare";
+  /** Symbols overlaid on the chart as % lines (the main pane switches to a percentage scale) */
+  compareSymbols: string[];
   /** Section a symbol picked in the symbol dialog should be added to (null = dialog opened from the header search: only change the chart, don't add to the watchlist) */
   addSymbolTargetSection: string | null;
   /** Which indicator's settings dialog is open (null = closed) */
@@ -351,6 +356,9 @@ interface ChartState {
   removeTextAnnotation: (id: string) => void;
   clearTextAnnotations: (symbol?: string) => void;
   setSymbolDialogOpen: (v: boolean) => void;
+  openCompareDialog: () => void;
+  addCompareSymbol: (s: string) => void;
+  removeCompareSymbol: (s: string) => void;
   setAddSymbolTargetSection: (id: string | null) => void;
   setSettingsTarget: (k: IndicatorKey | null) => void;
   setNote: (symbol: string, text: string) => void;
@@ -410,6 +418,8 @@ export const useChartStore = create<ChartState>()(
       selectedArrowId: null,
       textAnnotations: [],
       symbolDialogOpen: false,
+      symbolDialogPurpose: "chart",
+      compareSymbols: [],
       addSymbolTargetSection: null,
       settingsTarget: null,
       screenshotRequestId: 0,
@@ -771,7 +781,19 @@ export const useChartStore = create<ChartState>()(
         })),
       // Closing resets the target so the next open from the header search doesn't add to the watchlist
       setSymbolDialogOpen: (symbolDialogOpen) =>
-        set(symbolDialogOpen ? { symbolDialogOpen } : { symbolDialogOpen, addSymbolTargetSection: null }),
+        set(
+          symbolDialogOpen
+            ? { symbolDialogOpen }
+            : { symbolDialogOpen, addSymbolTargetSection: null, symbolDialogPurpose: "chart" },
+        ),
+      openCompareDialog: () =>
+        set({ symbolDialogOpen: true, symbolDialogPurpose: "compare", addSymbolTargetSection: null }),
+      addCompareSymbol: (s) =>
+        set((state) =>
+          state.compareSymbols.includes(s) ? {} : { compareSymbols: [...state.compareSymbols, s] },
+        ),
+      removeCompareSymbol: (s) =>
+        set((state) => ({ compareSymbols: state.compareSymbols.filter((x) => x !== s) })),
       setAddSymbolTargetSection: (addSymbolTargetSection) => set({ addSymbolTargetSection }),
       setSettingsTarget: (settingsTarget) => set({ settingsTarget }),
       setNote: (symbol, text) =>
@@ -792,7 +814,7 @@ export const useChartStore = create<ChartState>()(
     }),
     {
       name: "tv-gratis-chart-state",
-      version: 11,
+      version: 12,
       migrate: (persisted, version) => {
         const state = persisted as Record<string, unknown>;
         if (Array.isArray(state.watchlist) && !Array.isArray(state.watchlists)) {
@@ -920,6 +942,14 @@ export const useChartStore = create<ChartState>()(
           }
           state.notes = { ...SOUND_SHORE_NOTES, ...(state.notes as Record<string, string>) };
         }
+        // v12: the US Dollar Index (DXY) at the end of the "Dólares" section
+        if (version < 12 && Array.isArray(state.watchlists)) {
+          for (const w of state.watchlists as WatchlistDoc[]) {
+            const sec = w.sections.find((s) => s.id === DOLLARS_SECTION_ID);
+            if (sec && !sec.symbols.includes(DXY_SYMBOL)) sec.symbols = [...sec.symbols, DXY_SYMBOL];
+          }
+          state.notes = { ...DOLLAR_NOTES, ...(state.notes as Record<string, string>) };
+        }
         return state;
       },
       // Shallow `persist` merge would fully replace nested objects (indicators/hidden/config)
@@ -949,6 +979,7 @@ export const useChartStore = create<ChartState>()(
         magnetMode: s.magnetMode,
         theme: s.theme,
         scaleMode: s.scaleMode,
+        compareSymbols: s.compareSymbols,
         watchlistWidth: s.watchlistWidth,
         priceLines: s.priceLines,
         trendLines: s.trendLines,

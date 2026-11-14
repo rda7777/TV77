@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, Camera, Code2, List, Moon, Sun, Zap } from "lucide-react";
+import { Bell, Camera, CirclePlus, Code2, List, Moon, Sun, Zap } from "lucide-react";
 import { SymbolSelector } from "@/components/chart/SymbolSelector";
 import { TimeframeSelector } from "@/components/chart/TimeframeSelector";
 import { IndicatorMenu } from "@/components/chart/IndicatorMenu";
@@ -38,6 +38,14 @@ export function Header({ onToggleWatchlist }: HeaderProps) {
         <TimeframeSelector />
         <Separator orientation="vertical" className="mx-1 h-7 shrink-0 bg-tv-border" />
         <IndicatorMenu />
+        <button
+          onClick={() => useChartStore.getState().openCompareDialog()}
+          title="Comparar con otro símbolo (líneas en % de cambio)"
+          className="flex shrink-0 items-center gap-1.5 rounded px-2.5 py-1.5 text-sm text-tv-text hover:bg-tv-panel-hover"
+        >
+          <CirclePlus className="h-4 w-4" />
+          <span>Comparar</span>
+        </button>
         <ScaleModeMenu />
       </div>
 

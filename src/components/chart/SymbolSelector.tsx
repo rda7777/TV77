@@ -14,6 +14,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { fetchExchangeSymbols } from "@/lib/binance/rest";
 import { fetchStockNote, searchStockSymbols } from "@/lib/stocks/rest";
 import { DOLLAR_NOTES } from "@/lib/stocks/dollars";
+import { parseRatio, ratioName, ratioNote } from "@/lib/stocks/ratio";
 import { FIRST_EAGLE_NOTES } from "@/lib/store/first-eagle";
 import { STOCK_NOTES } from "@/lib/store/stock-notes";
 import { useChartStore } from "@/lib/store/chart-store";
@@ -23,7 +24,7 @@ import type { SymbolInfo } from "@/lib/binance/types";
 interface Result {
   symbol: string;
   label: string;
-  market: "crypto" | "stock" | "etf" | "commodity" | "index" | "currency";
+  market: "crypto" | "stock" | "etf" | "commodity" | "index" | "currency" | "ratio";
 }
 
 export function SymbolSelector() {
@@ -38,6 +39,8 @@ export function SymbolSelector() {
           ?.sections.find((sec) => sec.id === s.addSymbolTargetSection)?.name ?? null)
       : null,
   );
+  const purpose = useChartStore((s) => s.symbolDialogPurpose);
+  const addCompareSymbol = useChartStore((s) => s.addCompareSymbol);
   const open = useChartStore((s) => s.symbolDialogOpen);
   const setOpen = useChartStore((s) => s.setSymbolDialogOpen);
 
@@ -47,7 +50,9 @@ export function SymbolSelector() {
   function addDescriptionNote(s: string) {
     const { notes, setNote } = useChartStore.getState();
     if (notes[s]) return;
-    const known = STOCK_NOTES[s] ?? FIRST_EAGLE_NOTES[s] ?? DOLLAR_NOTES[s];
+    const ratio = parseRatio(s);
+    const known =
+      STOCK_NOTES[s] ?? FIRST_EAGLE_NOTES[s] ?? DOLLAR_NOTES[s] ?? (ratio ? ratioNote(ratio) : undefined);
     if (known) {
       setNote(s, known);
       return;
@@ -70,6 +75,14 @@ export function SymbolSelector() {
     const q = query.trim();
     if (!q) {
       setStockResults([]);
+      return;
+    }
+    // "GLD/DXY" charts one asset divided by another — offer it directly, no search needed
+    const ratio = parseRatio(q);
+    if (ratio) {
+      setStockResults([
+        { symbol: `${ratio.base}/${ratio.quote}`, label: ratioName(ratio), market: "ratio" },
+      ]);
       return;
     }
     const timer = setTimeout(() => {
@@ -113,7 +126,11 @@ export function SymbolSelector() {
       <DialogContent className="grid-cols-[minmax(0,1fr)] gap-0 overflow-hidden bg-tv-panel p-0 sm:max-w-xl">
         <DialogHeader className="border-b border-tv-border px-5 py-4">
           <DialogTitle className="truncate pr-8 text-lg font-semibold">
-            {targetSectionName ? `Agregar a ${targetSectionName}` : "Buscar símbolo"}
+            {purpose === "compare"
+              ? `Comparar con ${symbol}`
+              : targetSectionName
+                ? `Agregar a ${targetSectionName}`
+                : "Buscar símbolo"}
           </DialogTitle>
         </DialogHeader>
         <div className="border-b border-tv-border p-4">
@@ -121,7 +138,7 @@ export function SymbolSelector() {
             <Search className="pointer-events-none absolute top-1/2 left-3 h-5 w-5 -translate-y-1/2 text-tv-text-muted" />
             <Input
               autoFocus
-              placeholder="BTC, AAPL, NASDAQ…"
+              placeholder="BTC, AAPL, NASDAQ… o un cociente: GLD/DXY"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               className="h-11 bg-tv-bg pl-10 text-base md:text-base"
@@ -139,6 +156,12 @@ export function SymbolSelector() {
               <button
                 key={`${s.market}-${s.symbol}`}
                 onClick={() => {
+                  if (purpose === "compare") {
+                    if (s.symbol !== symbol) addCompareSymbol(s.symbol);
+                    setOpen(false);
+                    setQuery("");
+                    return;
+                  }
                   setSymbol(s.symbol);
                   if (addTargetSection) {
                     addToWatchlist(s.symbol, addTargetSection);
@@ -167,6 +190,8 @@ export function SymbolSelector() {
                           ? "Índice"
                           : s.market === "currency"
                             ? "Dólar"
+                            : s.market === "ratio"
+                              ? "Cociente"
                           : "Stock"}
                 </span>
               </button>

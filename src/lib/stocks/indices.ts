@@ -13,6 +13,7 @@ export const INDICES: IndexInfo[] = [
   { symbol: "DJI", yahooSymbol: "^DJI", name: "Dow Jones Industrial Average" },
   { symbol: "RUT", yahooSymbol: "^RUT", name: "Russell 2000" },
   { symbol: "VIX", yahooSymbol: "^VIX", name: "CBOE Volatility Index" },
+  { symbol: "DXY", yahooSymbol: "DX-Y.NYB", name: "Índice dólar (US Dollar Index)" },
   { symbol: "DAX", yahooSymbol: "^GDAXI", name: "DAX (Alemania)" },
   { symbol: "UK100", yahooSymbol: "^FTSE", name: "FTSE 100 (Reino Unido)" },
   { symbol: "CAC40", yahooSymbol: "^FCHI", name: "CAC 40 (Francia)" },
@@ -37,12 +38,11 @@ export function getIndexByYahooSymbol(yahooSymbol: string): IndexInfo | undefine
 }
 
 export function searchIndices(query: string): IndexInfo[] {
-  const q = query.trim().toUpperCase();
+  // Accent-insensitive so "indice dolar" finds "Índice dólar"
+  const plain = (s: string) => s.toUpperCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  const q = plain(query.trim());
   if (!q) return [];
   return INDICES.filter(
-    (i) =>
-      i.symbol.includes(q) ||
-      i.name.toUpperCase().includes(q) ||
-      i.yahooSymbol.includes(q),
+    (i) => i.symbol.includes(q) || plain(i.name).includes(q) || i.yahooSymbol.includes(q),
   );
 }

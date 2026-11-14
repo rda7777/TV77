@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { toYahooSymbol } from "@/lib/stocks/commodities";
 import { fetchDollarKlines, getDollarInfo } from "@/lib/stocks/dollars";
+import { divideCandles, parseRatio } from "@/lib/stocks/ratio";
 
 interface YahooChartResult {
   chart: {
@@ -36,10 +37,33 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "missing symbol" }, { status: 400 });
   }
 
+  const ratio = parseRatio(symbol);
+  if (ratio) {
+    const [base, quote] = await Promise.all([
+      loadCandles(ratio.base, interval, range),
+      loadCandles(ratio.quote, interval, range),
+    ]);
+    if (!base.ok) return base.error;
+    if (!quote.ok) return quote.error;
+    return NextResponse.json(divideCandles(base.candles, quote.candles, interval));
+  }
+
+  const result = await loadCandles(symbol, interval, range);
+  return result.ok ? NextResponse.json(result.candles) : result.error;
+}
+
+type LoadResult = { ok: true; candles: Kline[] } | { ok: false; error: NextResponse };
+
+async function loadCandles(symbol: string, interval: string, range: string): Promise<LoadResult> {
+  const fail = (error: string, status: number): LoadResult => ({
+    ok: false,
+    error: NextResponse.json({ error: `${symbol}: ${error}` }, { status }),
+  });
+
   if (getDollarInfo(symbol)) {
     const candles = await fetchDollarKlines(symbol, interval);
-    if (!candles) return NextResponse.json({ error: "dollar data unavailable" }, { status: 502 });
-    return NextResponse.json(candles);
+    if (!candles) return fail("dollar data unavailable", 502);
+    return { ok: true, candles };
   }
 
   const yahooSymbol = toYahooSymbol(symbol);
@@ -51,15 +75,11 @@ export async function GET(req: NextRequest) {
     headers: { "User-Agent": "Mozilla/5.0" },
     cache: "no-store",
   });
-  if (!res.ok) {
-    return NextResponse.json({ error: `yahoo ${res.status}` }, { status: 502 });
-  }
+  if (!res.ok) return fail(`yahoo ${res.status}`, 502);
 
   const data = (await res.json()) as YahooChartResult;
   const result = data.chart.result?.[0];
-  if (!result) {
-    return NextResponse.json({ error: "no data" }, { status: 404 });
-  }
+  if (!result) return fail("no data", 404);
 
   const { meta, timestamp, indicators } = result;
   const quote = indicators.quote[0];
@@ -81,7 +101,7 @@ export async function GET(req: NextRequest) {
 
   mergeLiveTick(candles, meta.regularMarketTime, meta.currentTradingPeriod?.regular?.end);
 
-  return NextResponse.json(candles);
+  return { ok: true, candles };
 }
 
 /**

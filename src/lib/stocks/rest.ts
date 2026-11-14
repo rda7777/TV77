@@ -1,4 +1,5 @@
 import type { Candle, Ticker24h, Timeframe } from "@/lib/binance/types";
+import { parseRatio, ratioName } from "@/lib/stocks/ratio";
 
 interface YahooParams {
   interval: string;
@@ -85,6 +86,8 @@ const symbolNameCache = new Map<string, string | null>();
  */
 export async function fetchSymbolName(symbol: string): Promise<string | null> {
   const upper = symbol.toUpperCase();
+  const ratio = parseRatio(upper);
+  if (ratio) return ratioName(ratio);
   if (symbolNameCache.has(upper)) return symbolNameCache.get(upper) ?? null;
   try {
     const results = await searchStockSymbols(upper);

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { toYahooSymbol } from "@/lib/stocks/commodities";
 import { fetchDollarQuote, getDollarInfo } from "@/lib/stocks/dollars";
+import { parseRatio } from "@/lib/stocks/ratio";
 
 interface YahooChartResult {
   chart: {
@@ -20,6 +21,32 @@ interface YahooChartResult {
 }
 
 async function fetchOne(symbol: string) {
+  const ratio = parseRatio(symbol);
+  if (ratio) return fetchRatioQuote(symbol, ratio.base, ratio.quote);
+  return fetchLeg(symbol);
+}
+
+/** base ÷ quote from both legs' quotes; the day's change compares against the ratio of previous closes */
+async function fetchRatioQuote(symbol: string, baseSymbol: string, quoteSymbol: string) {
+  const [base, quote] = await Promise.all([fetchLeg(baseSymbol), fetchLeg(quoteSymbol)]);
+  if (!base || !quote || quote.lastPrice === 0 || quote.lowPrice === 0 || quote.highPrice === 0) return null;
+  const lastPrice = base.lastPrice / quote.lastPrice;
+  const quotePrev = quote.lastPrice - quote.priceChange;
+  const prev = quotePrev === 0 ? lastPrice : (base.lastPrice - base.priceChange) / quotePrev;
+  const priceChange = lastPrice - prev;
+  return {
+    symbol,
+    lastPrice,
+    priceChange,
+    priceChangePercent: prev === 0 ? 0 : (priceChange / prev) * 100,
+    highPrice: Math.max(lastPrice, base.highPrice / quote.highPrice),
+    lowPrice: Math.min(lastPrice, base.lowPrice / quote.lowPrice),
+    volume: 0,
+    quoteVolume: 0,
+  };
+}
+
+async function fetchLeg(symbol: string) {
   if (getDollarInfo(symbol)) return fetchDollarQuote(symbol);
   const yahooSymbol = toYahooSymbol(symbol);
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(

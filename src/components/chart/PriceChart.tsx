@@ -18,6 +18,7 @@ import { fetchKlines } from "@/lib/binance/rest";
 import { getBinanceWS } from "@/lib/binance/ws";
 import { fetchStockKlines, fetchSymbolName } from "@/lib/stocks/rest";
 import { getMarketType } from "@/lib/market";
+import { isRatio } from "@/lib/stocks/ratio";
 import { getDollarInfo } from "@/lib/stocks/dollars";
 import {
   EVENT_STYLE,
@@ -28,7 +29,7 @@ import {
   type StockEventsResponse,
 } from "@/lib/stocks/events";
 import { ema, sma, smaOfPoints, rsi, macd, supportResistance } from "@/lib/indicators";
-import { ChevronDown, ChevronRight, Trash2, Zap } from "lucide-react";
+import { ChevronDown, ChevronRight, Trash2, X, Zap } from "lucide-react";
 import { NEWS_COLOR, fetchStockNews, timeAgo, type NewsItem } from "@/lib/stocks/news";
 import { cn } from "@/lib/utils";
 import type { Candle, Timeframe } from "@/lib/binance/types";
@@ -195,6 +196,33 @@ const MACD_HIST_COLORS = {
   down: "#f23645",
 };
 
+/** Line colors for compared symbols — distinct from the EMA/indicator colors */
+const COMPARE_COLORS = ["#ff9800", "#e040fb", "#00bcd4", "#ffeb3b", "#8bc34a"];
+
+/**
+ * Lays another symbol's closes on the main chart's candle times, so the time axis doesn't gain
+ * extra points (GLD's daily bars are stamped 9:30 ET, DXY's at midnight). Daily-and-up bars match
+ * by UTC date, intraday by exact time; a day the other market was closed repeats its last close.
+ */
+function alignCloses(main: Candle[], other: Candle[], timeframe: Timeframe) {
+  const intraday = /^\d+(m|h)$/.test(timeframe);
+  const key = (t: number): string | number =>
+    intraday ? t : new Date(t * 1000).toISOString().slice(0, 10);
+  const sorted = [...other].sort((a, b) => a.time - b.time);
+  const out: { time: number; value: number }[] = [];
+  let j = 0;
+  let last: number | null = null;
+  for (const c of main) {
+    const k = key(c.time);
+    while (j < sorted.length && key(sorted[j].time) <= k) {
+      last = sorted[j].close;
+      j++;
+    }
+    if (last !== null) out.push({ time: c.time, value: last });
+  }
+  return out;
+}
+
 interface PaneOffset {
   top: number;
   height: number;
@@ -218,6 +246,7 @@ export function PriceChart({ symbol, timeframe }: Props) {
   const macdZeroLineRef = useRef<IPriceLine | null>(null);
   const macdHistRef = useRef<ISeriesApi<"Histogram"> | null>(null);
   const candlesRef = useRef<Candle[]>([]);
+  const compareSeriesRef = useRef<Map<string, ISeriesApi<"Line">>>(new Map());
   const priceLinesMapRef = useRef<Map<string, IPriceLine>>(new Map());
   const srPriceLinesRef = useRef<IPriceLine[]>([]);
   const trendPrimitivesRef = useRef<Map<string, TrendLinePrimitive>>(new Map());
@@ -267,6 +296,11 @@ export function PriceChart({ symbol, timeframe }: Props) {
   const screenshotRequestId = useChartStore((s) => s.screenshotRequestId);
   const theme = useChartStore((s) => s.theme);
   const scaleMode = useChartStore((s) => s.scaleMode);
+  const compareSymbols = useChartStore((s) => s.compareSymbols);
+  const removeCompareSymbol = useChartStore((s) => s.removeCompareSymbol);
+  // The chart's own symbol is never overlaid on itself
+  const comparing = compareSymbols.filter((s) => s !== symbol);
+  const [compareChange, setCompareChange] = useState<Record<string, number>>({});
   const setScaleMode = useChartStore((s) => s.setScaleMode);
 
   // Refs to avoid recreating subscribeClick on every tool change
@@ -1126,12 +1160,70 @@ export function PriceChart({ symbol, timeframe }: Props) {
 
   // Price-axis mode for the main pane (linear vs exponential/log). Applied through the candle
   // series' own scale so the RSI/MACD panes keep their linear axes.
+  // While comparing, the axis shows % change from the first visible bar so every line starts
+  // at 0% regardless of its price (GLD ~400 vs DXY ~100), like TradingView's Compare.
+  const isComparing = comparing.length > 0;
   useEffect(() => {
     candleSeriesRef.current?.priceScale().applyOptions({
-      mode: scaleMode === "exponential" ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal,
+      mode: isComparing
+        ? PriceScaleMode.Percentage
+        : scaleMode === "exponential"
+          ? PriceScaleMode.Logarithmic
+          : PriceScaleMode.Normal,
     });
     setRenderTick((t) => t + 1);
-  }, [scaleMode]);
+  }, [scaleMode, isComparing]);
+
+  // Comparison lines: each symbol's closes laid on the main candles' timestamps
+  const comparingKey = comparing.join(",");
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    const wanted = comparingKey ? comparingKey.split(",") : [];
+    const seriesMap = compareSeriesRef.current;
+    for (const [s, series] of seriesMap) {
+      if (!wanted.includes(s)) {
+        chart.removeSeries(series);
+        seriesMap.delete(s);
+      }
+    }
+    let cancelled = false;
+    wanted.forEach(async (s, i) => {
+      let series = seriesMap.get(s);
+      const color = COMPARE_COLORS[i % COMPARE_COLORS.length];
+      if (!series) {
+        series = chart.addSeries(LineSeries, {
+          color,
+          lineWidth: 2,
+          priceLineVisible: false,
+          lastValueVisible: true,
+          title: s,
+        });
+        seriesMap.set(s, series);
+      } else {
+        series.applyOptions({ color });
+      }
+      try {
+        const other =
+          getMarketType(s) === "crypto"
+            ? await fetchKlines(s, timeframe, 1000)
+            : await fetchStockKlines(s, timeframe);
+        if (cancelled || seriesMap.get(s) !== series) return;
+        const points = alignCloses(candlesRef.current, other, timeframe);
+        series.setData(points.map((p) => ({ time: p.time as UTCTimestamp, value: p.value })));
+        const first = points[0];
+        const last = points[points.length - 1];
+        if (first && last) {
+          setCompareChange((prev) => ({ ...prev, [s]: (last.value / first.value - 1) * 100 }));
+        }
+      } catch (e) {
+        console.error(`Failed to load comparison ${s}:`, e);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [comparingKey, symbol, timeframe, candlesVersion]);
 
   // Alt+L toggles the log scale, like TradingView
   useEffect(() => {
@@ -1164,7 +1256,7 @@ export function PriceChart({ symbol, timeframe }: Props) {
 
   // Latest news (lightning badges) — stocks & ETFs only, refreshed every few minutes
   useEffect(() => {
-    if (market !== "stock") return;
+    if (market !== "stock" || isRatio(symbol)) return;
     let cancelled = false;
     const load = () =>
       fetchStockNews(symbol)
@@ -1182,7 +1274,7 @@ export function PriceChart({ symbol, timeframe }: Props) {
 
   // Corporate events (earnings / dividends / splits) — stocks & ETFs only
   useEffect(() => {
-    if (market !== "stock") return;
+    if (market !== "stock" || isRatio(symbol)) return;
     let cancelled = false;
     fetchStockEvents(symbol)
       .then((data) => {
@@ -2397,7 +2489,7 @@ export function PriceChart({ symbol, timeframe }: Props) {
       {newsBadgeRenders}
 
       {/* Log-scale toggle at the bottom of the main pane's price axis, like TradingView */}
-      {mainPane && chartRef.current && (
+      {mainPane && chartRef.current && !isComparing && (
         <button
           onClick={() => setScaleMode(scaleMode === "exponential" ? "linear" : "exponential")}
           style={{
@@ -2503,6 +2595,33 @@ export function PriceChart({ symbol, timeframe }: Props) {
 
         {/* Indicator pills for the main pane (fixed position below price) */}
         <div className="mt-1 flex flex-col items-start gap-1">
+          {comparing.map((s, i) => (
+            <div
+              key={s}
+              className="pointer-events-auto flex items-center gap-2 rounded bg-tv-panel/95 px-2 py-1 text-[13px] shadow-sm ring-1 ring-tv-border backdrop-blur"
+              title={`${s} — el eje muestra el % de cambio desde el primer día visible`}
+            >
+              <span
+                className="h-2 w-2 shrink-0 rounded-full"
+                style={{ background: COMPARE_COLORS[i % COMPARE_COLORS.length] }}
+              />
+              <span className="font-medium text-tv-text">{s}</span>
+              {compareChange[s] !== undefined && (
+                <span className={cn("tabular-nums", greenOrRed(compareChange[s]))}>
+                  {compareChange[s] >= 0 ? "+" : ""}
+                  {compareChange[s].toFixed(2)}%
+                </span>
+              )}
+              <button
+                onClick={() => removeCompareSymbol(s)}
+                title="Quitar comparación"
+                aria-label={`Quitar comparación con ${s}`}
+                className="ml-1 rounded p-0.5 text-tv-text-dim transition-colors hover:bg-tv-panel-hover hover:text-tv-red"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          ))}
           {indicators.ema20 && (
             <IndicatorPill
               name={`EMA ${config.ema20}`}

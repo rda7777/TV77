@@ -76,10 +76,16 @@ export function searchDollars(query: string): DollarInfo[] {
 
 export const DOLLARS_SECTION_ID = "dolares-ar";
 export const DOLLARS_SECTION_NAME = "Dólares";
-export const DOLLAR_SYMBOLS = DOLLARS.map((d) => d.symbol);
-export const DOLLAR_NOTES: Record<string, string> = Object.fromEntries(
-  DOLLARS.map((d) => [d.symbol, d.note]),
-);
+/** US Dollar Index: a regular Yahoo index (see indices.ts), listed in the same watchlist section */
+export const DXY_SYMBOL = "DXY";
+const DXY_NOTE =
+  "Índice dólar (DXY) — valor del dólar frente a una canasta de seis monedas (euro, yen, libra, dólar canadiense, corona sueca y franco suizo).";
+
+export const DOLLAR_SYMBOLS = [...DOLLARS.map((d) => d.symbol), DXY_SYMBOL];
+export const DOLLAR_NOTES: Record<string, string> = {
+  ...Object.fromEntries(DOLLARS.map((d) => [d.symbol, d.note])),
+  [DXY_SYMBOL]: DXY_NOTE,
+};
 
 // ---- Server-side fetching (used by the /api/stocks routes) ----
 
