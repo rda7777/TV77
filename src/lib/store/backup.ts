@@ -5,6 +5,9 @@ import { useChartStore } from "./chart-store";
 // carries it from one to the other — it's exactly the persisted blob, so importing it goes through
 // the store's own migrate/merge like a normal page load.
 
+/** Fired on window after a backup replaces the saved state */
+export const BACKUP_RESTORED_EVENT = "tv-backup-restored";
+
 /** Downloads the saved state as a JSON file */
 export function exportBackup() {
   const key = useChartStore.persist.getOptions().name!;
@@ -19,6 +22,21 @@ export function exportBackup() {
   URL.revokeObjectURL(url);
 }
 
+/** Checks that a parsed JSON is one of this app's backups. Throws a user-facing message if not. */
+export function assertBackup(parsed: unknown): asserts parsed is { state: Record<string, unknown> } {
+  const state = (parsed as { state?: Record<string, unknown> } | null)?.state;
+  if (!state || !(Array.isArray(state.watchlists) || Array.isArray(state.watchlist))) {
+    throw new Error("El archivo no es un respaldo de esta app.");
+  }
+}
+
+/** Replaces the saved state with an already-validated backup */
+export async function restoreBackup(parsed: { state: Record<string, unknown> }) {
+  localStorage.setItem(useChartStore.persist.getOptions().name!, JSON.stringify(parsed));
+  await useChartStore.persist.rehydrate();
+  window.dispatchEvent(new Event(BACKUP_RESTORED_EVENT));
+}
+
 /** Replaces the saved state with a backup file. Throws with a user-facing message if it isn't one. */
 export async function importBackup(file: File) {
   let parsed: unknown;
@@ -27,10 +45,6 @@ export async function importBackup(file: File) {
   } catch {
     throw new Error("El archivo no es un respaldo válido.");
   }
-  const state = (parsed as { state?: Record<string, unknown> } | null)?.state;
-  if (!state || !(Array.isArray(state.watchlists) || Array.isArray(state.watchlist))) {
-    throw new Error("El archivo no es un respaldo de esta app.");
-  }
-  localStorage.setItem(useChartStore.persist.getOptions().name!, JSON.stringify(parsed));
-  await useChartStore.persist.rehydrate();
+  assertBackup(parsed);
+  await restoreBackup(parsed);
 }

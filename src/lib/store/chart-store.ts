@@ -371,6 +371,22 @@ interface ChartState {
 
 export const DEFAULT_WATCHLIST_WIDTH = 320;
 
+export const CHART_STATE_KEY = "tv-gratis-chart-state";
+
+/**
+ * True when this page load found nothing saved in the browser: first visit, wiped site data,
+ * or the app opened on another address/port (localStorage is per origin). Read before the store
+ * is created, because any state change after that already writes the defaults back.
+ */
+export const storageWasEmptyAtLoad = (() => {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(CHART_STATE_KEY) === null;
+  } catch {
+    return false;
+  }
+})();
+
 export const useChartStore = create<ChartState>()(
   persist(
     (set) => ({
@@ -813,7 +829,7 @@ export const useChartStore = create<ChartState>()(
       setWatchlistWidth: (watchlistWidth) => set({ watchlistWidth }),
     }),
     {
-      name: "tv-gratis-chart-state",
+      name: CHART_STATE_KEY,
       version: 12,
       migrate: (persisted, version) => {
         const state = persisted as Record<string, unknown>;

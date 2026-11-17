@@ -1,4 +1,4 @@
-import { mkdir, readdir, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -15,10 +15,35 @@ function localDate() {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+function isLocal(req: NextRequest) {
+  const host = req.nextUrl.hostname;
+  return host === "localhost" || host === "127.0.0.1" || host === "[::1]";
+}
+
+// The most recent automatic backup, so a browser whose storage got wiped can offer it back
+export async function GET(req: NextRequest) {
+  if (!isLocal(req)) {
+    return NextResponse.json({ error: "solo disponible en localhost" }, { status: 403 });
+  }
+  let files: string[];
+  try {
+    files = (await readdir(BACKUP_DIR)).filter((f) => FILE_RE.test(f)).sort();
+  } catch {
+    files = [];
+  }
+  const file = files.at(-1);
+  if (!file) return NextResponse.json({ file: null });
+  try {
+    const backup = JSON.parse(await readFile(path.join(BACKUP_DIR, file), "utf8"));
+    return NextResponse.json({ file, backup });
+  } catch {
+    return NextResponse.json({ file: null });
+  }
+}
+
 export async function POST(req: NextRequest) {
   // Only the copy running on this PC writes to its disk; the online version has no disk to keep
-  const host = req.nextUrl.hostname;
-  if (host !== "localhost" && host !== "127.0.0.1" && host !== "[::1]") {
+  if (!isLocal(req)) {
     return NextResponse.json({ error: "solo disponible en localhost" }, { status: 403 });
   }
 
