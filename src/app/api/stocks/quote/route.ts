@@ -2,6 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { toYahooSymbol } from "@/lib/stocks/commodities";
 import { fetchDollarQuote, getDollarInfo } from "@/lib/stocks/dollars";
 import { parseRatio } from "@/lib/stocks/ratio";
+import type { ExtendedQuote } from "@/lib/binance/types";
+
+interface TradingPeriod {
+  start: number;
+  end: number;
+}
 
 interface YahooChartResult {
   chart: {
@@ -14,6 +20,9 @@ interface YahooChartResult {
         regularMarketDayHigh?: number;
         regularMarketDayLow?: number;
         regularMarketVolume?: number;
+        /** Latest price including pre/post-market trades */
+        fulldayPrice?: number;
+        currentTradingPeriod?: { pre: TradingPeriod; regular: TradingPeriod; post: TradingPeriod };
       };
     }> | null;
     error: unknown;
@@ -76,7 +85,28 @@ async function fetchLeg(symbol: string) {
     lowPrice: meta.regularMarketDayLow ?? meta.regularMarketPrice,
     volume: meta.regularMarketVolume ?? 0,
     quoteVolume: meta.regularMarketVolume ?? 0,
+    extended: extendedQuote(meta.regularMarketPrice, meta.fulldayPrice, meta.currentTradingPeriod),
   };
+}
+
+/**
+ * Pre-market / after-hours price, only while the regular session is closed. Before today's
+ * regular open it's pre-market; after the close — and overnight until the next pre-market — the
+ * latest price is the previous session's after-hours trade.
+ */
+function extendedQuote(
+  regularPrice: number,
+  fulldayPrice: number | undefined,
+  periods: { pre: TradingPeriod; regular: TradingPeriod; post: TradingPeriod } | undefined,
+): ExtendedQuote | undefined {
+  if (fulldayPrice == null || !periods || regularPrice === 0) return undefined;
+  if (fulldayPrice === regularPrice) return undefined;
+  const now = Date.now() / 1000;
+  const { pre, regular } = periods;
+  if (now >= regular.start && now < regular.end) return undefined;
+  const session = now >= pre.start && now < regular.start ? "pre" : "post";
+  const change = fulldayPrice - regularPrice;
+  return { session, price: fulldayPrice, change, changePercent: (change / regularPrice) * 100 };
 }
 
 export async function GET(req: NextRequest) {

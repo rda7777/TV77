@@ -34,6 +34,16 @@ export interface Ticker24h {
   lowPrice: number;
   volume: number;
   quoteVolume: number;
+  /** Stocks only: latest pre-market / after-hours trade, present while the regular session is closed */
+  extended?: ExtendedQuote;
+}
+
+export interface ExtendedQuote {
+  session: "pre" | "post";
+  price: number;
+  /** vs. the regular-session close (lastPrice) */
+  change: number;
+  changePercent: number;
 }
 
 export interface SymbolInfo {

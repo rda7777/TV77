@@ -8,13 +8,18 @@ import {
   ChevronRight,
   Download,
   GripVertical,
+  Moon,
   MoreVertical,
+  Pin,
+  PinOff,
   Plus,
   StickyNote,
+  Sun,
   Upload,
   X,
 } from "lucide-react";
 import { fetchTickers24h } from "@/lib/binance/rest";
+import type { ExtendedQuote } from "@/lib/binance/types";
 import { getBinanceWS } from "@/lib/binance/ws";
 import { fetchStockQuotes } from "@/lib/stocks/rest";
 import { getMarketType, getLogoUrl, getWatchlistLabel } from "@/lib/market";
@@ -48,6 +53,7 @@ interface Row {
   symbol: string;
   price: number;
   pct: number;
+  extended?: ExtendedQuote;
 }
 
 type PromptMode =
@@ -81,6 +87,7 @@ export function Watchlist() {
   const reorderSymbol = useChartStore((s) => s.reorderSymbol);
   const moveSymbolToSection = useChartStore((s) => s.moveSymbolToSection);
   const setSectionSymbols = useChartStore((s) => s.setSectionSymbols);
+  const togglePinSymbol = useChartStore((s) => s.togglePinSymbol);
 
   const importInputRef = useRef<HTMLInputElement>(null);
   const [rows, setRows] = useState<Record<string, Row>>({});
@@ -108,7 +115,7 @@ export function Watchlist() {
     if (allSymbols.length === 0) return;
     let cancelled = false;
 
-    function updateRow(symbol: string, price: number, pct: number) {
+    function updateRow(symbol: string, price: number, pct: number, extended?: ExtendedQuote) {
       setRows((prev) => {
         const prevRow = prev[symbol];
         if (prevRow) {
@@ -120,7 +127,7 @@ export function Watchlist() {
             setTimeout(() => setFlash((f) => ({ ...f, [symbol]: null })), 300);
           }
         }
-        return { ...prev, [symbol]: { symbol, price, pct } };
+        return { ...prev, [symbol]: { symbol, price, pct, extended } };
       });
     }
 
@@ -152,7 +159,9 @@ export function Watchlist() {
       fetchStockQuotes(stockSymbols)
         .then((quotes) => {
           if (cancelled) return;
-          quotes.forEach((q) => updateRow(q.symbol, q.lastPrice, q.priceChangePercent));
+          quotes.forEach((q) =>
+            updateRow(q.symbol, q.lastPrice, q.priceChangePercent, q.extended),
+          );
         })
         .catch(console.error)
         .finally(() => {
@@ -504,6 +513,25 @@ export function Watchlist() {
                     dragOverIndex?.sectionId === section.id &&
                     dragOverIndex.index === index &&
                     !isDragging;
+                  const isPinned = section.pinned?.includes(s) ?? false;
+                  const isLastPinned =
+                    isPinned && !section.pinned?.includes(section.symbols[index + 1]);
+                  const pinButton = (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        togglePinSymbol(activeList.id, section.id, s);
+                      }}
+                      className={cn(
+                        "shrink-0 rounded p-0.5 hover:bg-tv-bg",
+                        isPinned ? "text-tv-yellow" : "text-tv-text-muted hover:text-tv-text",
+                      )}
+                      aria-label={isPinned ? `Desfijar ${s}` : `Fijar ${s} arriba`}
+                      title={isPinned ? "Desfijar" : "Fijar arriba"}
+                    >
+                      <Pin className={cn("h-3.5 w-3.5", isPinned && "fill-current")} />
+                    </button>
+                  );
                   const noteButton = getMarketType(s) === "stock" && (
                     <button
                       onClick={(e) => {
@@ -551,7 +579,10 @@ export function Watchlist() {
                       className={cn(
                         "group relative grid cursor-pointer grid-cols-[0.875rem_minmax(0,7rem)_4.75rem_3.5rem] justify-start items-center gap-1.5 px-3 py-2 text-sm transition-colors",
                         "hover:bg-tv-panel-hover",
-                        isActive && "bg-tv-panel-hover",
+                        isPinned &&
+                          "bg-tv-yellow/10 shadow-[inset_2px_0_0_var(--tv-yellow)] hover:bg-tv-yellow/15",
+                        isLastPinned && "border-b border-tv-yellow/30",
+                        isActive && (isPinned ? "bg-tv-yellow/20" : "bg-tv-panel-hover"),
                         isDragging && "opacity-40",
                         isDragOver && "border-t-2 border-tv-blue",
                       )}
@@ -575,6 +606,7 @@ export function Watchlist() {
                           </span>
                         )}
                         {notes[s] && noteButton}
+                        {isPinned && pinButton}
                       </div>
                       <span
                         className={cn(
@@ -598,9 +630,49 @@ export function Watchlist() {
                       >
                         {row ? formatPct(row.pct) : "—"}
                       </span>
+                      {row?.extended && (
+                        <div
+                          className="col-start-3 col-span-2 -mt-1.5 flex items-center justify-end gap-1.5 text-[11px] tabular-nums"
+                          title={
+                            row.extended.session === "pre"
+                              ? "Pre-market (antes de la apertura)"
+                              : "After-hours (después del cierre)"
+                          }
+                        >
+                          {row.extended.session === "pre" ? (
+                            <Sun className="h-3 w-3 shrink-0 text-tv-yellow" />
+                          ) : (
+                            <Moon className="h-3 w-3 shrink-0 text-tv-blue" />
+                          )}
+                          <span className="text-tv-text-muted">{formatPrice(row.extended.price)}</span>
+                          <span
+                            className={cn(
+                              "w-14 text-right",
+                              row.extended.changePercent >= 0 ? "text-tv-green" : "text-tv-red",
+                            )}
+                          >
+                            {formatPct(row.extended.changePercent)}
+                          </span>
+                        </div>
+                      )}
                       {/* Hover actions float over the right edge so they never take width from the columns */}
                       <div className="invisible absolute inset-y-0 right-0 flex items-center gap-0.5 bg-tv-panel-hover pr-2 pl-1.5 group-hover:visible">
                         {!notes[s] && noteButton}
+                        {isPinned ? (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              togglePinSymbol(activeList.id, section.id, s);
+                            }}
+                            className="rounded p-0.5 text-tv-text-muted hover:bg-tv-bg hover:text-tv-text"
+                            aria-label={`Desfijar ${s}`}
+                            title="Desfijar"
+                          >
+                            <PinOff className="h-3.5 w-3.5" />
+                          </button>
+                        ) : (
+                          pinButton
+                        )}
                         <button
                           onClick={(e) => {
                             e.stopPropagation();

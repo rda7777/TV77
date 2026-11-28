@@ -183,6 +183,29 @@ export interface WatchlistSection {
   name: string;
   symbols: string[];
   collapsed: boolean;
+  /** Pinned symbols: highlighted and always kept at the top of `symbols` */
+  pinned?: string[];
+}
+
+/** Keeps pinned symbols first (in their current relative order) and drops stale pins */
+function withPinnedFirst(sec: WatchlistSection): WatchlistSection {
+  if (!sec.pinned?.length) {
+    if (!sec.pinned) return sec;
+    const { pinned: _drop, ...rest } = sec;
+    void _drop;
+    return rest;
+  }
+  const pinnedSet = new Set(sec.pinned.filter((x) => sec.symbols.includes(x)));
+  const symbols = [
+    ...sec.symbols.filter((x) => pinnedSet.has(x)),
+    ...sec.symbols.filter((x) => !pinnedSet.has(x)),
+  ];
+  if (pinnedSet.size === 0) {
+    const { pinned: _drop, ...rest } = sec;
+    void _drop;
+    return { ...rest, symbols };
+  }
+  return { ...sec, symbols, pinned: symbols.filter((x) => pinnedSet.has(x)) };
 }
 
 export interface WatchlistDoc {
@@ -317,6 +340,7 @@ interface ChartState {
     toIndex?: number,
   ) => void;
   setSectionSymbols: (watchlistId: string, sectionId: string, symbols: string[]) => void;
+  togglePinSymbol: (watchlistId: string, sectionId: string, symbol: string) => void;
   setTool: (t: DrawingTool) => void;
   toggleMagnet: () => void;
   addPriceLine: (price: number, symbol: string) => void;
@@ -560,13 +584,15 @@ export const useChartStore = create<ChartState>()(
             return {
               ...w,
               sections: w.sections.map((sec) =>
-                sec.id === targetId
-                  ? {
-                      ...sec,
-                      symbols: sortSymbolsByName([...sec.symbols.filter((x) => x !== s), s]),
-                      collapsed: false,
-                    }
-                  : { ...sec, symbols: sec.symbols.filter((x) => x !== s) },
+                withPinnedFirst(
+                  sec.id === targetId
+                    ? {
+                        ...sec,
+                        symbols: sortSymbolsByName([...sec.symbols.filter((x) => x !== s), s]),
+                        collapsed: false,
+                      }
+                    : { ...sec, symbols: sec.symbols.filter((x) => x !== s) },
+                ),
               ),
             };
           }),
@@ -578,10 +604,9 @@ export const useChartStore = create<ChartState>()(
               ? w
               : {
                   ...w,
-                  sections: w.sections.map((sec) => ({
-                    ...sec,
-                    symbols: sec.symbols.filter((x) => x !== s),
-                  })),
+                  sections: w.sections.map((sec) =>
+                    withPinnedFirst({ ...sec, symbols: sec.symbols.filter((x) => x !== s) }),
+                  ),
                 },
           ),
         })),
@@ -604,7 +629,7 @@ export const useChartStore = create<ChartState>()(
                 const symbols = [...sec.symbols];
                 const [moved] = symbols.splice(fromIndex, 1);
                 symbols.splice(toIndex, 0, moved);
-                return { ...sec, symbols };
+                return withPinnedFirst({ ...sec, symbols });
               }),
             };
           }),
@@ -620,14 +645,14 @@ export const useChartStore = create<ChartState>()(
               sections: w.sections.map((sec) => {
                 if (sec.id === fromSectionId && sec.id === toSectionId) return sec;
                 if (sec.id === fromSectionId) {
-                  return { ...sec, symbols: sec.symbols.filter((x) => x !== symbol) };
+                  return withPinnedFirst({ ...sec, symbols: sec.symbols.filter((x) => x !== symbol) });
                 }
                 if (sec.id === toSectionId) {
                   if (sec.symbols.includes(symbol)) return sec;
                   const symbols = [...sec.symbols];
                   const insertAt = toIndex ?? symbols.length;
                   symbols.splice(Math.max(0, Math.min(insertAt, symbols.length)), 0, symbol);
-                  return { ...sec, symbols };
+                  return withPinnedFirst({ ...sec, symbols });
                 }
                 return sec;
               }),
@@ -641,8 +666,30 @@ export const useChartStore = create<ChartState>()(
             return {
               ...w,
               sections: w.sections.map((sec) =>
-                sec.id === sectionId ? { ...sec, symbols } : sec,
+                sec.id === sectionId ? withPinnedFirst({ ...sec, symbols }) : sec,
               ),
+            };
+          }),
+        })),
+      togglePinSymbol: (watchlistId, sectionId, symbol) =>
+        set((state) => ({
+          watchlists: state.watchlists.map((w) => {
+            if (w.id !== watchlistId) return w;
+            return {
+              ...w,
+              sections: w.sections.map((sec) => {
+                if (sec.id !== sectionId || !sec.symbols.includes(symbol)) return sec;
+                const pinned = sec.pinned ?? [];
+                const isPinned = pinned.includes(symbol);
+                const nextPinned = isPinned
+                  ? pinned.filter((x) => x !== symbol)
+                  : [...pinned.filter((x) => sec.symbols.includes(x)), symbol];
+                // Pinning drops it at the end of the pinned block; unpinning puts it right below
+                const rest = sec.symbols.filter((x) => x !== symbol);
+                const at = rest.filter((x) => nextPinned.includes(x)).length;
+                const symbols = [...rest.slice(0, at), symbol, ...rest.slice(at)];
+                return withPinnedFirst({ ...sec, symbols, pinned: nextPinned });
+              }),
             };
           }),
         })),

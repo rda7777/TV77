@@ -47,6 +47,13 @@ export function BottomPanel() {
         value={t ? formatPct(t.priceChangePercent) : "—"}
         valueClass={t ? upClass(t.priceChangePercent) : ""}
       />
+      {t?.extended && (
+        <Stat
+          label={t.extended.session === "pre" ? "Pre-market" : "After-hours"}
+          value={`${formatPrice(t.extended.price)} (${formatPct(t.extended.changePercent)})`}
+          valueClass={upClass(t.extended.changePercent)}
+        />
+      )}
       <Stat
         label="24h Alto"
         value={t ? formatPrice(t.highPrice) : "—"}
