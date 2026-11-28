@@ -1,0 +1,30 @@
+# Revisa las alertas de caución guardadas en el servidor y manda los emails que correspondan.
+# Corre cada 5 minutos de lunes a viernes de 10 a 17:59 hora argentina (13 a 20:59 UTC).
+# GitHub puede atrasar las ejecuciones programadas algunos minutos.
+#
+# Necesita el secreto ALERTS_TOKEN del repositorio (Settings → Secrets and variables → Actions),
+# con el mismo valor que la variable ALERTS_TOKEN del proyecto en Vercel.
+name: Alertas de caución
+
+on:
+  schedule:
+    - cron: "*/5 13-20 * * 1-5"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Revisar alertas
+        env:
+          ALERTS_TOKEN: ${{ secrets.ALERTS_TOKEN }}
+          BASE_URL: ${{ vars.ALERTS_BASE_URL || 'https://tv-77.vercel.app' }}
+        run: |
+          # Mientras el secreto no esté cargado, termina sin error (evita avisos de fallo de GitHub)
+          if [ -z "$ALERTS_TOKEN" ]; then echo "Falta el secreto ALERTS_TOKEN"; exit 0; fi
+          curl -fsS --max-time 60 -X POST \
+            -H "x-alerts-token: $ALERTS_TOKEN" \
+            "$BASE_URL/api/alerts/caucion/check"
