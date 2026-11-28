@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { useAlertsStore, type AlertCondition } from "@/lib/store/alerts-store";
 import { useChartStore } from "@/lib/store/chart-store";
 import { formatPrice } from "@/lib/format";
+import { caucionAlertLabel, isCaucionAlertSymbol } from "@/lib/cauciones";
 
 export function AlertsDialog() {
   const open = useAlertsStore((s) => s.dialogOpen);
@@ -103,7 +104,9 @@ export function AlertsDialog() {
                   >
                     <div className="flex flex-col">
                       <span className="text-tv-text">
-                        {a.symbol} {a.condition === "above" ? "≥" : "≤"} {formatPrice(a.targetPrice)}
+                        {isCaucionAlertSymbol(a.symbol)
+                          ? `${caucionAlertLabel(a.symbol)} · TNA ${a.condition === "above" ? "≥" : "≤"} ${a.targetPrice}%`
+                          : `${a.symbol} ${a.condition === "above" ? "≥" : "≤"} ${formatPrice(a.targetPrice)}`}
                       </span>
                       <span className="text-[10px] text-tv-text-muted">
                         {a.email}

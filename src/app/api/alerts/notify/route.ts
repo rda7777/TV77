@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Resend } from "resend";
+import { caucionAlertLabel, isCaucionAlertSymbol } from "@/lib/cauciones";
 
 interface NotifyBody {
   email: string;
@@ -27,15 +28,22 @@ export async function POST(req: NextRequest) {
   const direction = condition === "above" ? "subió por encima de" : "bajó por debajo de";
   const resend = new Resend(apiKey);
 
+  // Caución alerts watch a rate (TNA %), not a price
+  const caucion = isCaucionAlertSymbol(symbol);
+  const name = caucionAlertLabel(symbol);
+  const target = caucion ? `${targetPrice}%` : `${targetPrice}`;
+  const current = caucion ? `${currentPrice.toFixed(2)}%` : `${currentPrice}`;
+  const what = caucion ? "La TNA" : "El precio";
+
   const { error } = await resend.emails.send({
     from: process.env.ALERTS_FROM_EMAIL ?? "TradingView Gratis <onboarding@resend.dev>",
     to: email,
-    subject: `${symbol} ${direction} ${targetPrice}`,
+    subject: caucion ? `${name}: TNA ${direction} ${target}` : `${symbol} ${direction} ${target}`,
     html: `
       <div style="font-family: sans-serif; padding: 16px;">
-        <h2 style="margin: 0 0 8px;">Alerta de precio: ${symbol}</h2>
-        <p style="margin: 0 0 4px;">El precio ${direction} <strong>${targetPrice}</strong>.</p>
-        <p style="margin: 0; color: #787b86;">Precio actual: ${currentPrice}</p>
+        <h2 style="margin: 0 0 8px;">${caucion ? "Alerta de caución" : "Alerta de precio"}: ${name}</h2>
+        <p style="margin: 0 0 4px;">${what} ${direction} <strong>${target}</strong>.</p>
+        <p style="margin: 0; color: #787b86;">${caucion ? "TNA actual" : "Precio actual"}: ${current}</p>
       </div>
     `,
   });

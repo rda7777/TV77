@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { create } from "zustand";
-import { RefreshCw } from "lucide-react";
+import { Bell, RefreshCw } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { CaucionAlertForm } from "@/components/cauciones/CaucionAlertForm";
 import {
   CURRENCY_LABEL,
   displayRate,
@@ -74,6 +75,7 @@ export function CaucionesDialog() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [showAll, setShowAll] = useState(false);
+  const [alertDays, setAlertDays] = useState("1");
 
   useEffect(() => {
     if (!open) return;
@@ -121,6 +123,7 @@ export function CaucionesDialog() {
   const view = liveHasData ? { fetchedAt: live!.fetchedAt, rows: liveRows } : saved;
   const fromSnapshot = !liveHasData && !!saved;
 
+  const shortest = Math.min(...(view?.rows ?? []).map((r) => r.days));
   // Long maturities rarely trade; hide rows without any quote unless asked
   const rows = (view?.rows ?? []).filter(
     (r) => showAll || r.last > 0 || r.vwap > 0 || r.prevClose > 0 || r.bid > 0 || r.offer > 0,
@@ -128,7 +131,7 @@ export function CaucionesDialog() {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="max-h-[90vh] grid-rows-[auto_auto_1fr_auto] bg-tv-panel sm:max-w-3xl">
+      <DialogContent className="max-h-[90vh] grid-rows-[auto_auto_1fr_auto_auto] bg-tv-panel sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-sm font-semibold">
             Cauciones BYMA
@@ -187,6 +190,9 @@ export function CaucionesDialog() {
                   Cierre ant.
                 </th>
                 <th className="px-2 py-1.5 text-right font-medium">Monto</th>
+                <th className="w-7 px-1 py-1.5">
+                  <span className="sr-only">Alerta</span>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -243,12 +249,23 @@ export function CaucionesDialog() {
                     <td className="px-2 py-1.5 text-right text-tv-text-muted">
                       {r.amount > 0 ? formatVolume(r.amount) : "—"}
                     </td>
+                    <td className="px-1 py-1.5 text-center">
+                      <button
+                        // The shortest row is "1 día" for alerts even when it spans a weekend
+                        onClick={() => setAlertDays(String(r.days === shortest ? 1 : r.days))}
+                        title="Crear alerta para este plazo"
+                        aria-label={`Crear alerta para ${r.days} días`}
+                        className="rounded p-0.5 text-tv-text-dim hover:bg-tv-bg hover:text-tv-blue"
+                      >
+                        <Bell className="h-3.5 w-3.5" />
+                      </button>
+                    </td>
                   </tr>
                 );
               })}
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={9} className="px-2 py-6 text-center text-tv-text-muted">
+                  <td colSpan={10}className="px-2 py-6 text-center text-tv-text-muted">
                     {error ??
                       (live
                         ? "BYMA no tiene tasas ahora (mercado cerrado). Cuando abra la rueda se guarda el último dato para verlo después."
@@ -259,6 +276,8 @@ export function CaucionesDialog() {
             </tbody>
           </table>
         </div>
+
+        <CaucionAlertForm currency={currency} days={alertDays} onDaysChange={setAlertDays} />
 
         <p className="text-[10px] text-tv-text-dim">
           {fromSnapshot && saved

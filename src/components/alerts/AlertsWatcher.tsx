@@ -5,8 +5,15 @@ import { getBinanceWS } from "@/lib/binance/ws";
 import { fetchStockQuotes } from "@/lib/stocks/rest";
 import { getMarketType } from "@/lib/market";
 import { useAlertsStore } from "@/lib/store/alerts-store";
+import {
+  caucionAlertRate,
+  fetchCauciones,
+  isCaucionAlertSymbol,
+  parseCaucionAlertSymbol,
+} from "@/lib/cauciones";
 
 const STOCK_POLL_MS = 15000;
+const CAUCION_POLL_MS = 20000;
 
 /**
  * Mounted once near the app root. Watches live prices for every symbol with a
@@ -51,11 +58,31 @@ export function AlertsWatcher() {
         });
     }
 
-    const cryptoSymbols = symbols.filter((s) => getMarketType(s) === "crypto");
-    const stockSymbols = symbols.filter((s) => getMarketType(s) === "stock");
+    const caucionSymbols = symbols.filter(isCaucionAlertSymbol);
+    const marketSymbols = symbols.filter((s) => !isCaucionAlertSymbol(s));
+    const cryptoSymbols = marketSymbols.filter((s) => getMarketType(s) === "crypto");
+    const stockSymbols = marketSymbols.filter((s) => getMarketType(s) === "stock");
 
     let unsubWs: (() => void) | null = null;
     let stockPollTimer: ReturnType<typeof setInterval> | null = null;
+    let caucionPollTimer: ReturnType<typeof setInterval> | null = null;
+
+    if (caucionSymbols.length > 0) {
+      const pollCauciones = () => {
+        fetchCauciones()
+          .then(({ rows }) => {
+            if (cancelled) return;
+            for (const sym of caucionSymbols) {
+              const p = parseCaucionAlertSymbol(sym);
+              const hit = p && caucionAlertRate(rows, p.currency, p.days);
+              if (hit) checkPrice(sym, hit.rate);
+            }
+          })
+          .catch(console.error);
+      };
+      pollCauciones();
+      caucionPollTimer = setInterval(pollCauciones, CAUCION_POLL_MS);
+    }
 
     if (cryptoSymbols.length > 0) {
       const ws = getBinanceWS();
@@ -81,6 +108,7 @@ export function AlertsWatcher() {
       cancelled = true;
       if (unsubWs) unsubWs();
       if (stockPollTimer) clearInterval(stockPollTimer);
+      if (caucionPollTimer) clearInterval(caucionPollTimer);
     };
   }, [symbolsKey, markTriggered]);
 
