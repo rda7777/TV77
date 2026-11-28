@@ -1,6 +1,7 @@
 "use client";
 
-import { Bell, Camera, CirclePlus, Code2, List, Moon, Sun, Zap } from "lucide-react";
+import { Bell, Camera, CirclePlus, Code2, Landmark, List, Moon, Sun, Zap } from "lucide-react";
+import { useCaucionesDialog } from "@/components/cauciones/CaucionesDialog";
 import { SymbolSelector } from "@/components/chart/SymbolSelector";
 import { TimeframeSelector } from "@/components/chart/TimeframeSelector";
 import { IndicatorMenu } from "@/components/chart/IndicatorMenu";
@@ -60,6 +61,18 @@ export function Header({ onToggleWatchlist }: HeaderProps) {
           </TooltipTrigger>
           <TooltipContent side="bottom" className="text-xs">
             Watchlist
+          </TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger
+            onClick={() => useCaucionesDialog.getState().setOpen(true)}
+            aria-label="Cauciones"
+            className="flex h-9 w-9 items-center justify-center rounded text-tv-text-muted transition-colors hover:bg-tv-panel-hover hover:text-tv-text"
+          >
+            <Landmark className="h-5 w-5" />
+          </TooltipTrigger>
+          <TooltipContent side="bottom" className="text-xs">
+            Cauciones
           </TooltipContent>
         </Tooltip>
         <Tooltip>

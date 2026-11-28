@@ -9,6 +9,7 @@ import { PriceChart } from "@/components/chart/PriceChart";
 import { IndicatorSettingsDialog } from "@/components/chart/IndicatorSettingsDialog";
 import { AlertsDialog } from "@/components/alerts/AlertsDialog";
 import { AlertsWatcher } from "@/components/alerts/AlertsWatcher";
+import { CaucionesDialog } from "@/components/cauciones/CaucionesDialog";
 import { BackupSync } from "@/components/BackupSync";
 import { useChartStore } from "@/lib/store/chart-store";
 
@@ -38,6 +39,7 @@ export default function HomePage() {
       <BottomPanel />
       <IndicatorSettingsDialog />
       <AlertsDialog />
+      <CaucionesDialog />
       <AlertsWatcher />
       <BackupSync />
     </div>
