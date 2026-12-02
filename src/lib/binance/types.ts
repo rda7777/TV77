@@ -44,6 +44,8 @@ export interface ExtendedQuote {
   /** vs. the regular-session close (lastPrice) */
   change: number;
   changePercent: number;
+  /** Shares traded in this pre-market / after-hours session (US stocks, from Nasdaq), when known */
+  volume?: number;
 }
 
 export interface SymbolInfo {

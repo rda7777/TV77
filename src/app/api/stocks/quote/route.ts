@@ -74,6 +74,12 @@ async function fetchLeg(symbol: string) {
   const priceChange = meta.regularMarketPrice - prevClose;
   const priceChangePercent = prevClose === 0 ? 0 : (priceChange / prevClose) * 100;
 
+  const extended = extendedQuote(meta.regularMarketPrice, meta.fulldayPrice, meta.currentTradingPeriod);
+  if (extended) {
+    const volume = await fetchExtendedVolume(yahooSymbol, extended.session);
+    if (volume != null) extended.volume = volume;
+  }
+
   return {
     // Keep the friendly symbol (USOIL) rather than Yahoo's (CL=F) so it matches
     // what the watchlist/store keyed the request by.
@@ -85,7 +91,7 @@ async function fetchLeg(symbol: string) {
     lowPrice: meta.regularMarketDayLow ?? meta.regularMarketPrice,
     volume: meta.regularMarketVolume ?? 0,
     quoteVolume: meta.regularMarketVolume ?? 0,
-    extended: extendedQuote(meta.regularMarketPrice, meta.fulldayPrice, meta.currentTradingPeriod),
+    extended,
   };
 }
 
@@ -107,6 +113,49 @@ function extendedQuote(
   const session = now >= pre.start && now < regular.start ? "pre" : "post";
   const change = fulldayPrice - regularPrice;
   return { session, price: fulldayPrice, change, changePercent: (change / regularPrice) * 100 };
+}
+
+// Nasdaq refreshes its extended-trading page every 30 s; the watchlist polls far more often.
+const EXT_VOLUME_TTL_MS = 30_000;
+const extVolumeCache = new Map<string, { at: number; volume: number | null }>();
+
+/**
+ * Pre-market / after-hours share volume. Yahoo reports 0 volume for extended-hours bars, so this
+ * comes from Nasdaq's consolidated extended-trading data — US-listed plain tickers only.
+ */
+async function fetchExtendedVolume(symbol: string, session: "pre" | "post"): Promise<number | null> {
+  if (!/^[A-Z]{1,5}$/.test(symbol)) return null;
+  const key = `${symbol}:${session}`;
+  const cached = extVolumeCache.get(key);
+  if (cached && Date.now() - cached.at < EXT_VOLUME_TTL_MS) return cached.volume;
+
+  let volume: number | null = null;
+  try {
+    const res = await fetch(
+      `https://api.nasdaq.com/api/quote/${symbol}/extended-trading?assetclass=stocks&markettype=${session}`,
+      {
+        headers: {
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36",
+          Accept: "application/json",
+        },
+        cache: "no-store",
+        signal: AbortSignal.timeout(4000),
+      },
+    );
+    if (res.ok) {
+      const data = (await res.json()) as {
+        data?: { infoTable?: { rows?: Array<{ volume?: string }> } } | null;
+      };
+      const raw = data.data?.infoTable?.rows?.[0]?.volume;
+      const n = raw ? Number(raw.replace(/,/g, "")) : NaN;
+      if (Number.isFinite(n)) volume = n;
+    }
+  } catch {
+    // Network error / timeout: show the price without volume
+  }
+  extVolumeCache.set(key, { at: Date.now(), volume });
+  return volume;
 }
 
 export async function GET(req: NextRequest) {

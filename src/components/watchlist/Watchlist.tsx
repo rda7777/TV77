@@ -44,7 +44,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { formatPrice, formatPct } from "@/lib/format";
+import { formatPrice, formatPct, formatVolume } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const STOCK_POLL_MS = 3000;
@@ -634,15 +634,21 @@ export function Watchlist() {
                         <div
                           className="col-start-3 col-span-2 -mt-1.5 flex items-center justify-end gap-1.5 text-[11px] tabular-nums"
                           title={
-                            row.extended.session === "pre"
+                            (row.extended.session === "pre"
                               ? "Pre-market (antes de la apertura)"
-                              : "After-hours (después del cierre)"
+                              : "After-hours (después del cierre)") +
+                            (row.extended.volume != null
+                              ? ` — Volumen: ${row.extended.volume.toLocaleString("es-AR")} acciones`
+                              : "")
                           }
                         >
                           {row.extended.session === "pre" ? (
                             <Sun className="h-3 w-3 shrink-0 text-tv-yellow" />
                           ) : (
                             <Moon className="h-3 w-3 shrink-0 text-tv-blue" />
+                          )}
+                          {row.extended.volume != null && (
+                            <span className="text-tv-text-dim">{formatVolume(row.extended.volume)}</span>
                           )}
                           <span className="text-tv-text-muted">{formatPrice(row.extended.price)}</span>
                           <span
